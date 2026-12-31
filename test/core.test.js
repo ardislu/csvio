@@ -582,6 +582,24 @@ suite('CSVTransformer', { concurrency: true }, () => {
       ]));
     deepStrictEqual(fn.mock.callCount(), 2);
   });
+  test('keeps concurrent batches separate and flushes the remaining rows once', { concurrency: true }, async () => {
+    const stream = createCSVMockStream([
+      ['columnA'],
+      ['1'],
+      ['2'],
+      ['3'],
+      ['4'],
+      ['5']
+    ])
+      .pipeThrough(new CSVTransformer(async function* (batch) {
+        yield [batch.map(row => row[0]).join(' + ')];
+      }, { maxBatchSize: 2, maxConcurrent: 2 }));
+    const rows = [];
+    for await (const row of stream) {
+      rows.push(row);
+    }
+    deepStrictEqual(rows, [['columnA'], ['1 + 2'], ['3 + 4'], ['5']]);
+  });
   test('handles AsyncGenerator (async function*)', { concurrency: true }, async (t) => {
     await createCSVMockStream([
       ['columnA'],

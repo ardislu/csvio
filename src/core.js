@@ -381,6 +381,12 @@ export class CSVTransformer extends TransformStream {
     }
   }
 
+  #queueBatch() {
+    this.#concurrent.push(this.#wrappedFn(this.#batch));
+    // A pending transform may still be reading this batch as the next one fills.
+    this.#batch = [];
+  }
+
   async #enqueueConcurrent(controller) {
     const results = await Promise.allSettled(this.#concurrent);
     for (const r of results) {
@@ -403,10 +409,7 @@ export class CSVTransformer extends TransformStream {
         }
       }
     }
-    // Only clear these arrays AFTER all transform processing is complete. Otherwise downstream functions
-    // may not be able to access the row data.
     this.#concurrent.length = 0;
-    this.#batch.length = 0;
   }
 
   /** @type {TransformerTransformCallback<Array<string>,Array<string>>} */
@@ -428,7 +431,7 @@ export class CSVTransformer extends TransformStream {
     if (this.#maxBatchSize !== null) {
       this.#batch.push(chunk);
       if (this.#batch.length === this.#maxBatchSize) {
-        this.#concurrent.push(this.#wrappedFn(this.#batch));
+        this.#queueBatch();
       }
     }
     else {
@@ -443,7 +446,7 @@ export class CSVTransformer extends TransformStream {
   /** @type {TransformerFlushCallback<Array<string>>} */
   async #flush(controller) {
     if (this.#batch.length > 0) {
-      this.#concurrent.push(this.#wrappedFn(this.#batch));
+      this.#queueBatch();
     }
     if (this.#concurrent.length > 0) {
       await this.#enqueueConcurrent(controller);
